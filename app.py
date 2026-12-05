@@ -84,9 +84,16 @@ last_week = int(current["week"].max())
 team_last_week = current.groupby("team")["week"].max()   # each team's most recent game
 
 # ---------------- Page ----------------
-st.title("🏈 NFL Stat Probabilities")
-st.write(f"Pick a player and a stat to see how likely he is to reach each line in his next game. "
-         f"Includes every game played so far in the {CURRENT_SEASON} season (through Week {last_week}).")
+st.markdown(f"""
+<div style="background: linear-gradient(90deg, #0B2545 0%, #13315C 70%, #D50A0A 100%);
+            padding: 1.4rem 1.6rem; border-radius: 12px; margin-bottom: 1rem;">
+  <h1 style="color: white; margin: 0; padding: 0;">🏈 NFL Stat Probabilities</h1>
+  <p style="color: #DCE6F2; margin: 0.5rem 0 0 0; font-size: 1.05rem;">
+    Pick a player and a stat to see how likely he is to reach each line in his next game.
+    Includes every game played so far in the {CURRENT_SEASON} season (through Week {last_week}).
+  </p>
+</div>
+""", unsafe_allow_html=True)
 
 tab_player, tab_how, tab_accuracy = st.tabs(["Player", "How it works", "Model accuracy"])
 
@@ -131,11 +138,15 @@ with tab_player:
     })
     st.subheader(f"Chance of reaching each line")
     chart_df = pd.DataFrame({"Line": result["Line"], "Chance": probs * 100})
-    bars = alt.Chart(chart_df).mark_bar(color="#1f4e79").encode(
+    bars = alt.Chart(chart_df).mark_bar(cornerRadiusTopLeft=4, cornerRadiusTopRight=4).encode(
         x=alt.X("Line:N", sort=None, title=None),
-        y=alt.Y("Chance:Q", title="Chance (%)", scale=alt.Scale(domain=[0, 100])))
-    labels_layer = bars.mark_text(dy=-8).encode(text=alt.Text("Chance:Q", format=".0f"))
+        y=alt.Y("Chance:Q", title="Chance (%)", scale=alt.Scale(domain=[0, 100])),
+        color=alt.Color("Chance:Q", legend=None,
+                        scale=alt.Scale(domain=[0, 50, 100], range=["#D50A0A", "#F2B134", "#1E8449"])))
+    labels_layer = alt.Chart(chart_df).mark_text(dy=-8, color="#0B2545").encode(
+        x=alt.X("Line:N", sort=None), y="Chance:Q", text=alt.Text("Chance:Q", format=".0f"))
     st.altair_chart(bars + labels_layer, width="stretch")
+    st.caption("Green = likely, yellow = about a coin flip, red = unlikely.")
     st.dataframe(result, hide_index=True, width="stretch")
 
     custom = st.number_input("Check your own line", min_value=0.0, value=float(center), step=0.5)
@@ -145,9 +156,9 @@ with tab_player:
     st.subheader("Last 10 games")
     log = recent[["season", "week", "opponent_team", column]].copy()
     log["Game"] = log["season"].astype(str) + " Wk " + log["week"].astype(str) + " vs " + log["opponent_team"]
-    game_chart = alt.Chart(log).mark_bar(color="#9bb7d4").encode(
+    game_chart = alt.Chart(log).mark_bar(color="#13315C", cornerRadiusTopLeft=3, cornerRadiusTopRight=3).encode(
         x=alt.X("Game:N", sort=None, title=None), y=alt.Y(f"{column}:Q", title=stat))
-    rule = alt.Chart(pd.DataFrame({"y": [proj]})).mark_rule(color="#c0392b", strokeDash=[6, 4]).encode(y="y:Q")
+    rule = alt.Chart(pd.DataFrame({"y": [proj]})).mark_rule(color="#D50A0A", strokeDash=[6, 4], size=2).encode(y="y:Q")
     st.altair_chart(game_chart + rule, width="stretch")
     st.caption("Red dashed line = the model's projection for his next game.")
 
@@ -174,7 +185,7 @@ with tab_player:
 
         hist = vs[["season", "week", "team", column]].copy()
         hist["Game"] = hist["season"].astype(str) + " Wk " + hist["week"].astype(str)
-        hist_chart = alt.Chart(hist).mark_bar(color="#1f4e79").encode(
+        hist_chart = alt.Chart(hist).mark_bar(color="#4A7BB7", cornerRadiusTopLeft=3, cornerRadiusTopRight=3).encode(
             x=alt.X("Game:N", sort=None, title=None),
             y=alt.Y(f"{column}:Q", title=stat),
             tooltip=["Game", alt.Tooltip("team:N", title="Played for"), alt.Tooltip(f"{column}:Q", title=stat)])
