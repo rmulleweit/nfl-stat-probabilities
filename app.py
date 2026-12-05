@@ -5,6 +5,7 @@
 
 import json
 import os
+import urllib.request
 from datetime import date
 
 import altair as alt
@@ -39,37 +40,92 @@ TEAM_NAMES = {
 }
 
 
+# Stadium locations, used to get the weather forecast for outdoor games
+STADIUMS = {
+    "ARI": (33.528, -112.263), "ATL": (33.755, -84.401), "BAL": (39.278, -76.623), "BUF": (42.774, -78.787),
+    "CAR": (35.226, -80.853), "CHI": (41.862, -87.617), "CIN": (39.096, -84.516), "CLE": (41.506, -81.700),
+    "DAL": (32.747, -97.095), "DEN": (39.744, -105.020), "DET": (42.340, -83.046), "GB": (44.501, -88.062),
+    "HOU": (29.685, -95.411), "IND": (39.760, -86.164), "JAX": (30.324, -81.637), "KC": (39.049, -94.484),
+    "LA": (33.954, -118.339), "LAC": (33.954, -118.339), "LV": (36.091, -115.183), "MIA": (25.958, -80.239),
+    "MIN": (44.974, -93.258), "NE": (42.091, -71.264), "NO": (29.951, -90.081), "NYG": (40.814, -74.075),
+    "NYJ": (40.814, -74.075), "PHI": (39.901, -75.168), "PIT": (40.447, -80.016), "SEA": (47.595, -122.332),
+    "SF": (37.403, -121.970), "TB": (27.976, -82.503), "TEN": (36.167, -86.771), "WAS": (38.908, -76.865),
+}
+
+
 @st.cache_data(ttl=6 * 60 * 60)
-def load_schedule():
-    """This season's schedule, used to find each team's next opponent."""
+def load_games():
+    """Every NFL game since 2021: home team, roof, and weather. Also used to find each team's next game."""
     path = "data/games.csv" if LOCAL else SCHEDULE_URL
-    sched = pd.read_csv(path, usecols=["season", "game_type", "week", "gameday", "away_team", "home_team", "home_score"])
-    return sched[sched["season"] == CURRENT_SEASON]
+    cols = ["game_id", "season", "game_type", "week", "gameday", "gametime", "away_team", "home_team", "home_score",
+            "location", "roof", "temp", "wind"]
+    games = pd.read_csv(path, usecols=cols)
+    return games[games["season"] >= SEASONS[0]]
+
+
+@st.cache_data(ttl=3 * 60 * 60)
+def get_forecast(team, day, kickoff):
+    """Temperature (F) and wind (mph) at kickoff from Open-Meteo. None if not available yet."""
+    lat, lon = STADIUMS[team]
+    url = (f"https://api.open-meteo.com/v1/forecast?latitude={lat}&longitude={lon}"
+           f"&hourly=temperature_2m,wind_speed_10m&temperature_unit=fahrenheit&wind_speed_unit=mph"
+           f"&timezone=America%2FNew_York&start_date={day}&end_date={day}")
+    try:
+        with urllib.request.urlopen(url, timeout=8) as r:
+            hourly = json.load(r)["hourly"]
+        i = hourly["time"].index(f"{day}T{kickoff[:2]}:00")
+        return {"temp": hourly["temperature_2m"][i], "wind": hourly["wind_speed_10m"][i]}
+    except Exception:
+        return None
 
 
 def next_game(team):
-    """The team's next unplayed game: opponent, week, date, and home or away."""
-    sched = load_schedule()
+    """The team's next unplayed game: opponent, week, date, home or away, and weather."""
+    sched = load_games()
+    sched = sched[sched["season"] == CURRENT_SEASON]
     upcoming = sched[((sched["home_team"] == team) | (sched["away_team"] == team)) & sched["home_score"].isna()]
     if upcoming.empty:
         return None
     g = upcoming.sort_values("gameday").iloc[0]
     home = g["home_team"] == team
-    return {"opponent": g["away_team"] if home else g["home_team"], "week": int(g["week"]),
-            "date": pd.to_datetime(g["gameday"]).strftime("%a %b %-d"), "where": "vs" if home else "at"}
+    game = {"opponent": g["away_team"] if home else g["home_team"], "week": int(g["week"]),
+            "date": pd.to_datetime(g["gameday"]).strftime("%a %b %-d"), "where": "vs" if home else "at",
+            "home": "home" if home else "away", "temp": None, "wind": None}
+
+    # Weather: indoors, a forecast for outdoor games, or unknown (retractable roof, neutral site, too far out)
+    if g["roof"] in ("dome", "closed"):
+        game["weather"], game["weather_text"] = "indoor", "Indoors"
+    elif g["roof"] == "outdoors" and g["location"] == "Home":
+        fc = get_forecast(g["home_team"], g["gameday"], str(g["gametime"]))
+        if fc:
+            game.update(fc)
+            game["weather"] = str(model.weather_group(["outdoors"], [fc["temp"]], [fc["wind"]])[0])
+            game["weather_text"] = f"Outdoors, {fc['temp']:.0f}°F, wind {fc['wind']:.0f} mph (forecast)"
+        else:
+            game["weather"], game["weather_text"] = "unknown", "Outdoors, forecast not available yet"
+    else:
+        game["weather"], game["weather_text"] = "unknown", "Roof or site not set yet"
+    return game
 
 
 @st.cache_data(ttl=6 * 60 * 60, show_spinner="Loading NFL data...")
 def load():
     """Load every game since 2021 and prepare the model for each stat. Refreshes every 6 hours."""
     df = model.load_data(SEASONS, LOCAL)
+    games = load_games()
     prepared = {}
     for stat, (column, positions) in model.STATS.items():
         s = SETTINGS[stat]
         rows, prior = model.add_expected(df, column, positions, s["half_life"], s["prior_games"])
-        table = model.build_spread(rows[rows["season"] < CURRENT_SEASON])
+        past = rows["season"] < CURRENT_SEASON
+        factors = {}
+        if s["adjust"]:     # home/away and weather, only for stats where they helped in testing
+            conditions = model.game_conditions(rows, games)
+            factors = model.learn_factors(rows, conditions, s["adjust"], past)
+            rows = model.apply_factors(rows, conditions, factors)
+        table = model.build_spread(rows[past])
         expected = model.current_expected(df, column, positions, prior, s["half_life"], s["prior_games"])
-        prepared[stat] = (table, expected)
+        prepared[stat] = (table, expected, factors)
     return df, prepared
 
 
@@ -104,8 +160,20 @@ with tab_player:
     options = [s for s, (_, pos) in model.STATS.items() if info["position"] in pos]
     stat = st.selectbox("Stat", options)
     column = model.STATS[stat][0]
-    table, expected_map = prepared[stat]
+    table, expected_map, factors = prepared[stat]
     expected = expected_map[pid]
+
+    # Adjust for his next game: home or away, and the weather
+    upcoming = next_game(info["team"])
+    changes = []
+    if upcoming:
+        names = {"home": "Home game", "away": "Road game", "indoor": "Indoors", "outdoor": "Normal weather",
+                 "windy": "Windy (15+ mph)", "cold": "Cold (35°F or below)"}
+        for name, f in factors.items():
+            factor = f.get(upcoming[name], 1.0)
+            expected *= factor
+            if upcoming[name] in names:
+                changes.append(f"{names[upcoming[name]]} {100 * (factor - 1):+.1f}%")
 
     games = df[df["player_id"] == pid]
     recent = games.tail(10)
@@ -122,6 +190,14 @@ with tab_player:
     c1.metric("Model projection", f"{proj:.1f}", help="The middle outcome: half the time more, half the time less")
     c2.metric(f"{CURRENT_SEASON} average", f"{season_games[column].mean():.1f}", help=f"{len(season_games)} games")
     c3.metric("Last 10 games average", f"{recent[column].mean():.1f}")
+
+    if upcoming:
+        note = ("Adjustments: " + ", ".join(changes)) if changes else (
+            "Home/away and weather didn't improve this stat in testing, so they aren't used." if not factors
+            else "No adjustment (weather not known yet).")
+        st.info(f"**Next game:** Week {upcoming['week']}, {upcoming['where']} {TEAM_NAMES[upcoming['opponent']]} "
+                f"({upcoming['date']})  \n**{'Home' if upcoming['home'] == 'home' else 'Away'}** · "
+                f"{upcoming['weather_text']}  \n{note}")
 
     # Lines around the expected value
     step = STEP[stat]
@@ -164,12 +240,8 @@ with tab_player:
 
     # ---------- History vs an opponent ----------
     st.subheader("History vs opponent")
-    upcoming = next_game(info["team"])
     teams = sorted(TEAM_NAMES)
     default_opp = upcoming["opponent"] if upcoming else teams[0]
-    if upcoming:
-        st.write(f"Next game: **Week {upcoming['week']}, {upcoming['where']} {TEAM_NAMES[upcoming['opponent']]}** "
-                 f"({upcoming['date']})")
     opp = st.selectbox("Opponent", teams, index=teams.index(default_opp), format_func=lambda t: TEAM_NAMES[t])
 
     vs = games[games["opponent_team"] == opp]
@@ -203,7 +275,11 @@ Recent games count more, and players with only a few games are pulled toward the
 **2. Game-to-game swings.** Players don't hit their average every week. A receiver who averages 70 yards might get 25 one week
 and 120 the next. The model learns how much games swing for players at a similar level from every game since 2021.
 
-**3. Probability.** Combining the two gives the chance of reaching each line, like 60+ receiving yards.
+**3. Home/away and weather.** The typical level is adjusted for his next game. Players get a little more at home,
+and strong wind (15+ mph) cuts passing by about 14%. Each adjustment is only used for stats where it improved
+the 2024 test. The forecast for outdoor games comes from [Open-Meteo](https://open-meteo.com).
+
+**4. Probability.** Combining these gives the chance of reaching each line, like 60+ receiving yards.
 
 **Why not just use "hit rate in his last 10 games"?** With only 10 games, one big or quiet game moves the number a lot,
 and it can say 0% or 100% even though nothing in football is certain. The model uses more information and stays realistic.
@@ -217,4 +293,9 @@ with tab_accuracy:
     bt = pd.read_csv("results/backtest_2025.csv")
     bt.columns = ["Stat", "Player-games", "Model Brier", "Last-10 hit rate Brier", "Improvement (%)"]
     st.dataframe(bt, hide_index=True, width="stretch")
+    st.markdown("**Home/away and weather, tested on 2024.** Improvement in Brier score from adding each one. "
+                "An adjustment is used only if it improved a stat by at least 0.1%.")
+    adj = pd.read_csv("results/adjustment_tests_2024.csv")
+    adj.columns = ["Stat", "Home/away (%)", "Weather (%)", "Both (%)", "Used"]
+    st.dataframe(adj, hide_index=True, width="stretch")
     st.image("results/calibration_2025.png", caption="When the model says 30%, it happens about 30% of the time.")

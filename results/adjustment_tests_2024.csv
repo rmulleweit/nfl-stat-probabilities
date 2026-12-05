@@ -1,0 +1,7 @@
+stat,home gain %,weather gain %,home + weather gain %,chosen
+Passing yards,-0.44,0.36,0.67,home + weather
+Completions,0.15,0.05,0.66,home + weather
+Rushing yards,0.2,-0.04,0.19,home
+Carries,-0.09,0.06,-0.12,none
+Receiving yards,0.03,0.05,0.26,home + weather
+Receptions,0.15,-0.2,-0.13,home

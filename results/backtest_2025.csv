@@ -1,7 +1,7 @@
 stat,player_games,model_brier,last10_brier,improvement_pct
-Passing yards,506,0.1589,0.1701,6.5
-Completions,502,0.1618,0.1782,9.2
-Rushing yards,1118,0.1262,0.1359,7.1
+Passing yards,506,0.1563,0.1701,8.1
+Completions,502,0.1597,0.1782,10.4
+Rushing yards,1118,0.1262,0.1359,7.2
 Carries,859,0.1236,0.1367,9.6
-Receiving yards,2379,0.1303,0.14,7.0
-Receptions,2416,0.1296,0.138,6.1
+Receiving yards,2379,0.1297,0.14,7.4
+Receptions,2416,0.13,0.138,5.8

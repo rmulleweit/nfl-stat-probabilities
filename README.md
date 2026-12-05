@@ -4,7 +4,7 @@ A Python website that shows how likely any current NFL player is to reach a stat
 
 ## About This Project
 
-Pick a player and a stat, and the site shows the chance of reaching each line, the player's recent games, his history against his next opponent (pulled from the live NFL schedule), and how the model compares to the common "hit rate in his last 10 games" approach. The model uses every NFL game since 2021, updates automatically during the season, and was tested on the full 2025 season before being used for 2026.
+Pick a player and a stat, and the site shows the chance of reaching each line (adjusted for home/away and the weather forecast), the player's recent games, his history against his next opponent (pulled from the live NFL schedule), and how the model compares to the common "hit rate in his last 10 games" approach. The model uses every NFL game since 2021, updates automatically during the season, and was tested on the full 2025 season before being used for 2026.
 
 ![Website screenshot](results/screenshot.png)
 
@@ -12,7 +12,8 @@ Pick a player and a stat, and the site shows the chance of reaching each line, t
 
 1. **Typical level.** For each player, the model estimates what he usually gets using only games he has already played. Recent games count more, and players with only a few games are blended toward their position's average.
 2. **Game-to-game swings.** Players don't hit their average every week. The model learns how much games swing around a player's typical level from thousands of games since 2021, separately for each position and for players at different levels.
-3. **Probability.** Combining the two gives the chance of reaching each line.
+3. **Home/away and weather.** The typical level is adjusted for his next game. Players get a little more at home, and strong wind (15+ mph) cuts passing yards by about 14%. Weather for outdoor games comes from the [Open-Meteo](https://open-meteo.com) forecast. Each adjustment is only used for a stat if it improved the 2024 validation season by at least 0.1%.
+4. **Probability.** Combining these gives the chance of reaching each line.
 
 Stats covered: passing yards, completions, rushing yards, carries, receiving yards, and receptions.
 
@@ -22,16 +23,29 @@ Settings were tuned on 2024, game-to-game swings were learned from 2021-2024, an
 
 | Stat | Player-games tested | Model Brier | Last-10 hit rate Brier | Improvement |
 |---|---|---|---|---|
-| Passing yards | 506 | 0.1589 | 0.1701 | 6.5% |
-| Completions | 502 | 0.1618 | 0.1782 | 9.2% |
-| Rushing yards | 1,118 | 0.1262 | 0.1359 | 7.1% |
+| Passing yards | 506 | 0.1563 | 0.1701 | 8.1% |
+| Completions | 502 | 0.1597 | 0.1782 | 10.4% |
+| Rushing yards | 1,118 | 0.1262 | 0.1359 | 7.2% |
 | Carries | 859 | 0.1236 | 0.1367 | 9.6% |
-| Receiving yards | 2,379 | 0.1303 | 0.1400 | 7.0% |
-| Receptions | 2,416 | 0.1296 | 0.1380 | 6.1% |
+| Receiving yards | 2,379 | 0.1297 | 0.1400 | 7.4% |
+| Receptions | 2,416 | 0.1300 | 0.1380 | 5.8% |
 
 The Brier score measures how close predicted probabilities were to what actually happened (lower is better). The model beat the last-10 hit rate on every stat.
 
-**Calibration:** when the model said a line had about a 25% chance, it happened 24.5% of the time; at 45%, 45.8%; at 85%, 87.0%.
+**Calibration:** when the model said a line had about a 25% chance, it happened 24.4% of the time; at 45%, 45.7%; at 85%, 86.8%.
+
+### Home/away and weather
+
+| Stat | Home/away (2024) | Weather (2024) | Both (2024) | Used | Change on 2025 |
+|---|---|---|---|---|---|
+| Passing yards | -0.44% | +0.36% | +0.67% | Both | +1.7% |
+| Completions | +0.15% | +0.05% | +0.66% | Both | +1.3% |
+| Rushing yards | +0.20% | -0.04% | +0.19% | Home/away | 0.0% |
+| Carries | -0.09% | +0.06% | -0.12% | Neither | none |
+| Receiving yards | +0.03% | +0.05% | +0.26% | Both | +0.4% |
+| Receptions | +0.15% | -0.20% | -0.13% | Home/away | -0.3% |
+
+Choices were made on 2024 only. On 2025 they helped passing the most, since wind matters most for throwing. Receptions got slightly worse, which I kept in the results instead of changing the choice after seeing the test season.
 
 ![Calibration](results/calibration_2025.png)
 
@@ -43,6 +57,7 @@ It's the most common way people judge player props, but with only 10 games, one 
 
 - **Regression to the mean is real.** Players on hot streaks usually cool off. Among the top 10% of receivers by recent average, the model's projections were lower than their recent averages, and their actual games matched the model.
 - **Workload changes fast.** For carries, the best setting reacted very quickly to recent games, which makes sense because a running back's role can change week to week.
+- **Weather mostly matters for passing.** In games with 15+ mph wind, passing yards were about 14% lower than expected, but rushing barely changed.
 - **Picking the test set matters.** An early version chose which games to test using the model's own estimates, which made results look better than they were. The final test picks games by each player's plain recent average, so every setting is graded on the same games.
 
 ## Roadmap
@@ -52,7 +67,7 @@ It's the most common way people judge player props, but with only 10 games, one 
 - [x] Website with live data
 - [x] History vs next opponent (shown for context)
 - [ ] Opponent defense adjustment in the probabilities
-- [ ] Home/away and weather
+- [x] Home/away and weather
 - [ ] Touchdowns and combined stats (rushing + receiving yards)
 
 ## How to Run
@@ -72,8 +87,8 @@ The site downloads the latest data from nflverse automatically and refreshes eve
 | `app.py` | The website (Streamlit) |
 | `model.py` | The probability model: typical level, game-to-game swings, and chances |
 | `backtest.py` | Tunes settings on 2024 and tests on 2025 |
-| `results/` | Test results, calibration chart, chosen settings, and screenshot |
+| `results/` | Test results, home/away and weather tests, calibration chart, chosen settings, and screenshot |
 
 ## Data
 
-Weekly player stats from [nflverse](https://github.com/nflverse/nflverse-data). This is a research project, not betting advice.
+Weekly player stats and schedules from [nflverse](https://github.com/nflverse/nflverse-data). Weather forecasts from [Open-Meteo](https://open-meteo.com). This is a research project, not betting advice.

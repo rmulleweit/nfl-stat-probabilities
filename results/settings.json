@@ -1,26 +1,45 @@
 {
   "Passing yards": {
     "half_life": 8,
-    "prior_games": 6
+    "prior_games": 6,
+    "adjust": [
+      "home",
+      "weather"
+    ]
   },
   "Completions": {
     "half_life": 4,
-    "prior_games": 3
+    "prior_games": 3,
+    "adjust": [
+      "home",
+      "weather"
+    ]
   },
   "Rushing yards": {
     "half_life": 4,
-    "prior_games": 1
+    "prior_games": 1,
+    "adjust": [
+      "home"
+    ]
   },
   "Carries": {
     "half_life": 2,
-    "prior_games": 1
+    "prior_games": 1,
+    "adjust": []
   },
   "Receiving yards": {
     "half_life": 4,
-    "prior_games": 3
+    "prior_games": 3,
+    "adjust": [
+      "home",
+      "weather"
+    ]
   },
   "Receptions": {
     "half_life": 4,
-    "prior_games": 10
+    "prior_games": 10,
+    "adjust": [
+      "home"
+    ]
   }
 }

@@ -114,3 +114,54 @@ def current_expected(df, column, positions, prior, half_life=HALF_LIFE, prior_ga
         p = prior[grp["position"].iloc[-1]]
         out[pid] = (np.sum(w * vals) + prior_games * p) / (np.sum(w) + prior_games)
     return out
+
+
+# ---------------- Game conditions: home/away and weather ----------------
+WINDY_MPH = 15     # wind at or above this counts as windy
+COLD_F = 35        # temperature at or below this counts as cold
+
+
+def weather_group(roof, temp, wind):
+    """indoor, windy, cold, outdoor (normal), or unknown (no weather reported)."""
+    roof, temp, wind = pd.Series(roof).reset_index(drop=True), pd.Series(temp).reset_index(drop=True), \
+        pd.Series(wind).reset_index(drop=True)
+    return np.select([roof.isin(["dome", "closed"]), wind >= WINDY_MPH, temp <= COLD_F, temp.notna()],
+                     ["indoor", "windy", "cold", "outdoor"], "unknown")
+
+
+def game_conditions(rows, games):
+    """Home or away, and the weather group, for every game in rows."""
+    info = rows[["game_id", "team"]].merge(games[["game_id", "home_team", "roof", "temp", "wind"]],
+                                           on="game_id", how="left")
+    home = np.where(info["team"] == info["home_team"], "home", "away")
+    weather = weather_group(info["roof"], info["temp"], info["wind"])
+    return {"home": pd.Series(home, index=rows.index), "weather": pd.Series(weather, index=rows.index)}
+
+
+def learn_factors(rows, conditions, use, train_mask):
+    """How much each condition changes a stat, learned from the training games only.
+
+    factor = (total actual / total expected in that group) / (same for all games).
+    For example, a factor of 0.85 for windy games means 15% fewer yards than usual.
+    """
+    factors = {}
+    train = train_mask & (rows["games_before"] >= 1)
+    overall = rows.loc[train, "actual"].sum() / rows.loc[train, "expected"].sum()
+    for name in use:
+        groups = conditions[name][train]
+        sub = rows[train]
+        f = (sub.groupby(groups)["actual"].sum() / sub.groupby(groups)["expected"].sum()) / overall
+        factors[name] = {k: float(v) for k, v in f.items()}
+        if name == "weather":
+            factors[name]["unknown"] = 1.0      # no weather info: no change
+    return factors
+
+
+def apply_factors(rows, conditions, factors):
+    """Multiply each game's expected value by its condition factors."""
+    adj = np.ones(len(rows))
+    for name, f in factors.items():
+        adj *= conditions[name].map(f).fillna(1.0).to_numpy()
+    out = rows.copy()
+    out["expected"] = out["expected"] * adj
+    return out
