@@ -1,0 +1,6 @@
+pandas
+numpy
+pyarrow
+matplotlib
+streamlit
+altair

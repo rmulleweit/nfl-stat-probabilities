@@ -1,0 +1,26 @@
+{
+  "Passing yards": {
+    "half_life": 8,
+    "prior_games": 6
+  },
+  "Completions": {
+    "half_life": 4,
+    "prior_games": 3
+  },
+  "Rushing yards": {
+    "half_life": 4,
+    "prior_games": 1
+  },
+  "Carries": {
+    "half_life": 2,
+    "prior_games": 1
+  },
+  "Receiving yards": {
+    "half_life": 4,
+    "prior_games": 3
+  },
+  "Receptions": {
+    "half_life": 4,
+    "prior_games": 10
+  }
+}
