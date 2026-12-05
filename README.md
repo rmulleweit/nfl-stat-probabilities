@@ -12,7 +12,7 @@ Pick a player and a stat, and the site shows the chance of reaching each line (a
 
 1. **Typical level.** For each player, the model estimates what he usually gets using only games he has already played. Recent games count more, and players with only a few games are blended toward their position's average.
 2. **Game-to-game swings.** Players don't hit their average every week. The model learns how much games swing around a player's typical level from thousands of games since 2021, separately for each position and for players at different levels.
-3. **Home/away and weather.** The typical level is adjusted for his next game. Players get a little more at home, and strong wind (15+ mph) cuts passing yards by about 14%. Weather for outdoor games comes from the [Open-Meteo](https://open-meteo.com) forecast. Each adjustment is only used for a stat if it improved the 2024 validation season by at least 0.1%.
+3. **Home/away and weather.** The typical level is adjusted for his next game. Normal outdoor weather is the baseline (no change). Players get a little more at home and in domes, and strong wind (15+ mph) cuts passing yards by about 14%. Weather for outdoor games comes from the [Open-Meteo](https://open-meteo.com) forecast. Each adjustment is only used for a stat if it improved the 2024 validation season by at least 0.1%.
 4. **Probability.** Combining these gives the chance of reaching each line.
 
 Stats covered: passing yards, completions, rushing yards, carries, receiving yards, and receptions.
@@ -27,23 +27,23 @@ Settings were tuned on 2024, game-to-game swings were learned from 2021-2024, an
 | Completions | 502 | 0.1597 | 0.1782 | 10.4% |
 | Rushing yards | 1,118 | 0.1262 | 0.1359 | 7.2% |
 | Carries | 859 | 0.1236 | 0.1367 | 9.6% |
-| Receiving yards | 2,379 | 0.1297 | 0.1400 | 7.4% |
+| Receiving yards | 2,379 | 0.1297 | 0.1400 | 7.3% |
 | Receptions | 2,416 | 0.1300 | 0.1380 | 5.8% |
 
 The Brier score measures how close predicted probabilities were to what actually happened (lower is better). The model beat the last-10 hit rate on every stat.
 
-**Calibration:** when the model said a line had about a 25% chance, it happened 24.4% of the time; at 45%, 45.7%; at 85%, 86.8%.
+**Calibration:** when the model said a line had about a 25% chance, it happened 24.4% of the time; at 45%, 45.7%; at 85%, 86.7%.
 
 ### Home/away and weather
 
 | Stat | Home/away (2024) | Weather (2024) | Both (2024) | Used | Change on 2025 |
 |---|---|---|---|---|---|
-| Passing yards | -0.44% | +0.36% | +0.67% | Both | +1.7% |
-| Completions | +0.15% | +0.05% | +0.66% | Both | +1.3% |
-| Rushing yards | +0.20% | -0.04% | +0.19% | Home/away | 0.0% |
-| Carries | -0.09% | +0.06% | -0.12% | Neither | none |
-| Receiving yards | +0.03% | +0.05% | +0.26% | Both | +0.4% |
-| Receptions | +0.15% | -0.20% | -0.13% | Home/away | -0.3% |
+| Passing yards | -0.44% | +0.41% | +0.76% | Both | +1.7% |
+| Completions | +0.15% | +0.16% | +0.70% | Both | +1.3% |
+| Rushing yards | +0.20% | 0.00% | +0.18% | Home/away | 0.0% |
+| Carries | -0.09% | +0.09% | -0.19% | Neither | none |
+| Receiving yards | +0.03% | +0.07% | +0.24% | Both | +0.4% |
+| Receptions | +0.15% | -0.25% | -0.16% | Home/away | -0.3% |
 
 Choices were made on 2024 only. On 2025 they helped passing the most, since wind matters most for throwing. Receptions got slightly worse, which I kept in the results instead of changing the choice after seeing the test season.
 

@@ -153,7 +153,10 @@ def learn_factors(rows, conditions, use, train_mask):
         f = (sub.groupby(groups)["actual"].sum() / sub.groupby(groups)["expected"].sum()) / overall
         factors[name] = {k: float(v) for k, v in f.items()}
         if name == "weather":
-            factors[name]["unknown"] = 1.0      # no weather info: no change
+            # Normal outdoor weather is the baseline (no change); the others are compared to it
+            base = factors[name].get("outdoor", 1.0)
+            factors[name] = {k: v / base for k, v in factors[name].items()}
+            factors[name]["unknown"] = 1.0      # no weather info: treated like normal weather
     return factors
 
 

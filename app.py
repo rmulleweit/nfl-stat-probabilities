@@ -172,7 +172,7 @@ with tab_player:
         for name, f in factors.items():
             factor = f.get(upcoming[name], 1.0)
             expected *= factor
-            if upcoming[name] in names:
+            if upcoming[name] in names and abs(factor - 1) >= 0.0005:
                 changes.append(f"{names[upcoming[name]]} {100 * (factor - 1):+.1f}%")
 
     games = df[df["player_id"] == pid]
@@ -194,7 +194,7 @@ with tab_player:
     if upcoming:
         note = ("Adjustments: " + ", ".join(changes)) if changes else (
             "Home/away and weather didn't improve this stat in testing, so they aren't used." if not factors
-            else "No adjustment (weather not known yet).")
+            else "No adjustments for this game.")
         st.info(f"**Next game:** Week {upcoming['week']}, {upcoming['where']} {TEAM_NAMES[upcoming['opponent']]} "
                 f"({upcoming['date']})  \n**{'Home' if upcoming['home'] == 'home' else 'Away'}** · "
                 f"{upcoming['weather_text']}  \n{note}")
