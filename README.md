@@ -4,7 +4,7 @@ A Python website that shows how likely any current NFL player is to reach a stat
 
 ## About This Project
 
-Pick a player and a stat, and the site shows the chance of reaching each line, the player's recent games, and how the model compares to the common "hit rate in his last 10 games" approach. The model uses every NFL game since 2021, updates automatically during the season, and was tested on the full 2025 season before being used for 2026.
+Pick a player and a stat, and the site shows the chance of reaching each line, the player's recent games, his history against his next opponent (pulled from the live NFL schedule), and how the model compares to the common "hit rate in his last 10 games" approach. The model uses every NFL game since 2021, updates automatically during the season, and was tested on the full 2025 season before being used for 2026.
 
 ![Website screenshot](results/screenshot.png)
 
@@ -50,7 +50,8 @@ It's the most common way people judge player props, but with only 10 games, one 
 - [x] Probability model for six stats
 - [x] Backtest on 2025 with calibration
 - [x] Website with live data
-- [ ] Opponent defense adjustment
+- [x] History vs next opponent (shown for context)
+- [ ] Opponent defense adjustment in the probabilities
 - [ ] Home/away and weather
 - [ ] Touchdowns and combined stats (rushing + receiving yards)
 

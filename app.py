@@ -26,6 +26,38 @@ STEP = {"Passing yards": 25, "Completions": 2, "Rushing yards": 10, "Carries": 2
 with open("results/settings.json") as f:
     SETTINGS = json.load(f)
 
+SCHEDULE_URL = "https://raw.githubusercontent.com/nflverse/nfldata/master/data/games.csv"
+TEAM_NAMES = {
+    "ARI": "Arizona Cardinals", "ATL": "Atlanta Falcons", "BAL": "Baltimore Ravens", "BUF": "Buffalo Bills",
+    "CAR": "Carolina Panthers", "CHI": "Chicago Bears", "CIN": "Cincinnati Bengals", "CLE": "Cleveland Browns",
+    "DAL": "Dallas Cowboys", "DEN": "Denver Broncos", "DET": "Detroit Lions", "GB": "Green Bay Packers",
+    "HOU": "Houston Texans", "IND": "Indianapolis Colts", "JAX": "Jacksonville Jaguars", "KC": "Kansas City Chiefs",
+    "LA": "Los Angeles Rams", "LAC": "Los Angeles Chargers", "LV": "Las Vegas Raiders", "MIA": "Miami Dolphins",
+    "MIN": "Minnesota Vikings", "NE": "New England Patriots", "NO": "New Orleans Saints", "NYG": "New York Giants",
+    "NYJ": "New York Jets", "PHI": "Philadelphia Eagles", "PIT": "Pittsburgh Steelers", "SEA": "Seattle Seahawks",
+    "SF": "San Francisco 49ers", "TB": "Tampa Bay Buccaneers", "TEN": "Tennessee Titans", "WAS": "Washington Commanders",
+}
+
+
+@st.cache_data(ttl=6 * 60 * 60)
+def load_schedule():
+    """This season's schedule, used to find each team's next opponent."""
+    path = "data/games.csv" if LOCAL else SCHEDULE_URL
+    sched = pd.read_csv(path, usecols=["season", "game_type", "week", "gameday", "away_team", "home_team", "home_score"])
+    return sched[sched["season"] == CURRENT_SEASON]
+
+
+def next_game(team):
+    """The team's next unplayed game: opponent, week, date, and home or away."""
+    sched = load_schedule()
+    upcoming = sched[((sched["home_team"] == team) | (sched["away_team"] == team)) & sched["home_score"].isna()]
+    if upcoming.empty:
+        return None
+    g = upcoming.sort_values("gameday").iloc[0]
+    home = g["home_team"] == team
+    return {"opponent": g["away_team"] if home else g["home_team"], "week": int(g["week"]),
+            "date": pd.to_datetime(g["gameday"]).strftime("%a %b %-d"), "where": "vs" if home else "at"}
+
 
 @st.cache_data(ttl=6 * 60 * 60, show_spinner="Loading NFL data...")
 def load():
@@ -118,6 +150,39 @@ with tab_player:
     rule = alt.Chart(pd.DataFrame({"y": [proj]})).mark_rule(color="#c0392b", strokeDash=[6, 4]).encode(y="y:Q")
     st.altair_chart(game_chart + rule, width="stretch")
     st.caption("Red dashed line = the model's projection for his next game.")
+
+    # ---------- History vs an opponent ----------
+    st.subheader("History vs opponent")
+    upcoming = next_game(info["team"])
+    teams = sorted(TEAM_NAMES)
+    default_opp = upcoming["opponent"] if upcoming else teams[0]
+    if upcoming:
+        st.write(f"Next game: **Week {upcoming['week']}, {upcoming['where']} {TEAM_NAMES[upcoming['opponent']]}** "
+                 f"({upcoming['date']})")
+    opp = st.selectbox("Opponent", teams, index=teams.index(default_opp), format_func=lambda t: TEAM_NAMES[t])
+
+    vs = games[games["opponent_team"] == opp]
+    if vs.empty:
+        st.info(f"{info['player_display_name']} hasn't played the {TEAM_NAMES[opp]} since 2021.")
+    else:
+        all_avg = games[column].mean()
+        vs_avg = vs[column].mean()
+        m1, m2, m3 = st.columns(3)
+        m1.metric(f"Games vs {opp}", len(vs))
+        m2.metric(f"Average vs {opp}", f"{vs_avg:.1f}")
+        m3.metric("Average in all games", f"{all_avg:.1f}", help="Every game since 2021")
+
+        hist = vs[["season", "week", "team", column]].copy()
+        hist["Game"] = hist["season"].astype(str) + " Wk " + hist["week"].astype(str)
+        hist_chart = alt.Chart(hist).mark_bar(color="#1f4e79").encode(
+            x=alt.X("Game:N", sort=None, title=None),
+            y=alt.Y(f"{column}:Q", title=stat),
+            tooltip=["Game", alt.Tooltip("team:N", title="Played for"), alt.Tooltip(f"{column}:Q", title=stat)])
+        avg_rule = alt.Chart(pd.DataFrame({"y": [all_avg]})).mark_rule(color="#7f8c8d", strokeDash=[6, 4]).encode(y="y:Q")
+        st.altair_chart(hist_chart + avg_rule, width="stretch")
+        st.caption(f"Gray dashed line = his average in all games since 2021. "
+                   f"{'Only ' + str(len(vs)) + ' game' + ('s' if len(vs) > 1 else '') + ', so treat this as context. ' if len(vs) < 5 else ''}"
+                   f"These games are not used to change the probabilities above.")
 
 with tab_how:
     st.markdown("""
