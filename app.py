@@ -310,7 +310,7 @@ with tab_player:
 
     vs = games[games["opponent_team"] == opp]
     if vs.empty:
-        st.info(f"{info['player_display_name']} hasn't played the {TEAM_NAMES[opp]} since 2021.")
+        st.info(f"No data available: {info['player_display_name']} has no games against the {TEAM_NAMES[opp]} yet.")
     else:
         all_avg = games[column].mean()
         vs_avg = vs[column].mean()
