@@ -117,24 +117,48 @@ def current_expected(df, column, positions, prior, half_life=HALF_LIFE, prior_ga
 
 
 # ---------------- Game conditions: home/away and weather ----------------
+# Stadium locations, used for weather forecasts and past rain/snow
+STADIUMS = {
+    "ARI": (33.528, -112.263), "ATL": (33.755, -84.401), "BAL": (39.278, -76.623), "BUF": (42.774, -78.787),
+    "CAR": (35.226, -80.853), "CHI": (41.862, -87.617), "CIN": (39.096, -84.516), "CLE": (41.506, -81.700),
+    "DAL": (32.747, -97.095), "DEN": (39.744, -105.020), "DET": (42.340, -83.046), "GB": (44.501, -88.062),
+    "HOU": (29.685, -95.411), "IND": (39.760, -86.164), "JAX": (30.324, -81.637), "KC": (39.049, -94.484),
+    "LA": (33.954, -118.339), "LAC": (33.954, -118.339), "LV": (36.091, -115.183), "MIA": (25.958, -80.239),
+    "MIN": (44.974, -93.258), "NE": (42.091, -71.264), "NO": (29.951, -90.081), "NYG": (40.814, -74.075),
+    "NYJ": (40.814, -74.075), "PHI": (39.901, -75.168), "PIT": (40.447, -80.016), "SEA": (47.595, -122.332),
+    "SF": (37.403, -121.970), "TB": (27.976, -82.503), "TEN": (36.167, -86.771), "WAS": (38.908, -76.865),
+}
+
 WINDY_MPH = 15     # wind at or above this counts as windy
 COLD_F = 35        # temperature at or below this counts as cold
+RAIN_IN = 0.1      # rain over the first 4 hours from kickoff, in inches, at or above this counts as rainy
+SNOW_IN = 0.1      # snow over the first 4 hours from kickoff, in inches, at or above this counts as snowy
 
 
-def weather_group(roof, temp, wind):
-    """indoor, windy, cold, outdoor (normal), or unknown (no weather reported)."""
+def weather_group(roof, temp, wind, precip=None, snow=None):
+    """indoor, snow, rain, windy, cold, outdoor (normal), or unknown (no weather reported)."""
     roof, temp, wind = pd.Series(roof).reset_index(drop=True), pd.Series(temp).reset_index(drop=True), \
         pd.Series(wind).reset_index(drop=True)
-    return np.select([roof.isin(["dome", "closed"]), wind >= WINDY_MPH, temp <= COLD_F, temp.notna()],
-                     ["indoor", "windy", "cold", "outdoor"], "unknown")
+    n = len(roof)
+    precip = pd.Series(precip if precip is not None else [np.nan] * n).reset_index(drop=True)
+    snow = pd.Series(snow if snow is not None else [np.nan] * n).reset_index(drop=True)
+    return np.select([roof.isin(["dome", "closed"]), snow >= SNOW_IN, precip >= RAIN_IN, wind >= WINDY_MPH,
+                      temp <= COLD_F, temp.notna() | precip.notna()],
+                     ["indoor", "snow", "rain", "windy", "cold", "outdoor"], "unknown")
+
+
+def add_precip(games, path="weather/game_precip.csv"):
+    """Add rain and snow totals (first 4 hours from kickoff) to past outdoor games."""
+    precip = pd.read_csv(path)
+    return games.merge(precip, on="game_id", how="left")
 
 
 def game_conditions(rows, games):
     """Home or away, and the weather group, for every game in rows."""
-    info = rows[["game_id", "team"]].merge(games[["game_id", "home_team", "roof", "temp", "wind"]],
-                                           on="game_id", how="left")
+    cols = ["game_id", "home_team", "roof", "temp", "wind"] + [c for c in ("precip_in", "snow_in") if c in games]
+    info = rows[["game_id", "team"]].merge(games[cols], on="game_id", how="left")
     home = np.where(info["team"] == info["home_team"], "home", "away")
-    weather = weather_group(info["roof"], info["temp"], info["wind"])
+    weather = weather_group(info["roof"], info["temp"], info["wind"], info.get("precip_in"), info.get("snow_in"))
     return {"home": pd.Series(home, index=rows.index), "weather": pd.Series(weather, index=rows.index)}
 
 

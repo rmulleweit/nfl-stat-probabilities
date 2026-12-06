@@ -14,6 +14,7 @@ Pick a player and a stat, and the site shows the chance of reaching each line (a
 2. **Game-to-game swings.** Players don't hit their average every week. The model learns how much games swing around a player's typical level from thousands of games since 2021, separately for each position and for players at different levels.
 3. **Home/away and weather.** The typical level is adjusted for his next game. Normal outdoor weather is the baseline (no change). Players get a little more at home and in domes, and strong wind (15+ mph) cuts passing yards by about 14%. Weather for outdoor games comes from the [Open-Meteo](https://open-meteo.com) forecast. Each adjustment is only used for a stat if it improved the 2024 validation season by at least 0.1%.
 4. **Probability.** Combining these gives the chance of reaching each line.
+5. **Rain and snow (shown separately).** When the forecast has rain or snow, the site adds a box with a rain- or snow-adjusted projection and a "With rain" column in the table. It isn't part of the main numbers (see below).
 
 Stats covered: passing yards, completions, rushing yards, carries, receiving yards, and receptions.
 
@@ -33,6 +34,21 @@ Settings were tuned on 2024, game-to-game swings were learned from 2021-2024, an
 The Brier score measures how close predicted probabilities were to what actually happened (lower is better). The model beat the last-10 hit rate on every stat.
 
 **Calibration:** when the model said a line had about a 25% chance, it happened 24.4% of the time; at 45%, 45.7%; at 85%, 86.7%.
+
+### Rain and snow
+
+Rain and snow totals for 955 past outdoor games come from the [Open-Meteo historical archive](https://open-meteo.com) (first 4 hours from kickoff). A game counts as rainy or snowy with 0.1+ inches.
+
+| Stat | Rain (59 games) | Snow (21 games) |
+|---|---|---|
+| Passing yards | -9% | -9% |
+| Completions | -6% | -11% |
+| Receiving yards | -9% | -9% |
+| Receptions | -6% | -10% |
+| Rushing yards | -2% | +20% |
+| Carries | +2% | +5% |
+
+Compared to normal outdoor weather, 2021-2025. Snow has only 21 games, so its numbers are rough.
 
 ### Home/away and weather
 
@@ -57,6 +73,7 @@ It's the most common way people judge player props, but with only 10 games, one 
 
 - **Regression to the mean is real.** Players on hot streaks usually cool off. Among the top 10% of receivers by recent average, the model's projections were lower than their recent averages, and their actual games matched the model.
 - **Workload changes fast.** For carries, the best setting reacted very quickly to recent games, which makes sense because a running back's role can change week to week.
+- **Rain is real but inconsistent.** Rain lowered passing yards about 9% on average, but by season it was -20% (2021), +2% (2022), -20% (2023), +1% (2024), and -8% (2025). Since 2024 was a near-zero year, adding rain made the 2024 test slightly worse, so I show it as a separate rain-adjusted projection instead of putting it in the main numbers.
 - **Weather mostly matters for passing.** In games with 15+ mph wind, passing yards were about 14% lower than expected, but rushing barely changed.
 - **Picking the test set matters.** An early version chose which games to test using the model's own estimates, which made results look better than they were. The final test picks games by each player's plain recent average, so every setting is graded on the same games.
 
@@ -68,6 +85,7 @@ It's the most common way people judge player props, but with only 10 games, one 
 - [x] History vs next opponent (shown for context)
 - [ ] Opponent defense adjustment in the probabilities
 - [x] Home/away and weather
+- [x] Rain and snow forecast (shown as a separate projection)
 - [ ] Touchdowns and combined stats (rushing + receiving yards)
 
 ## How to Run
@@ -87,6 +105,8 @@ The site downloads the latest data from nflverse automatically and refreshes eve
 | `app.py` | The website (Streamlit) |
 | `model.py` | The probability model: typical level, game-to-game swings, and chances |
 | `backtest.py` | Tunes settings on 2024 and tests on 2025 |
+| `get_weather.py` | Downloads past rain and snow for outdoor games into `weather/game_precip.csv` |
+| `weather/` | Rain and snow totals for past outdoor games |
 | `results/` | Test results, home/away and weather tests, calibration chart, chosen settings, and screenshot |
 
 ## Data

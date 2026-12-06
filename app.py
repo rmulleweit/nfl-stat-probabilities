@@ -40,17 +40,6 @@ TEAM_NAMES = {
 }
 
 
-# Stadium locations, used to get the weather forecast for outdoor games
-STADIUMS = {
-    "ARI": (33.528, -112.263), "ATL": (33.755, -84.401), "BAL": (39.278, -76.623), "BUF": (42.774, -78.787),
-    "CAR": (35.226, -80.853), "CHI": (41.862, -87.617), "CIN": (39.096, -84.516), "CLE": (41.506, -81.700),
-    "DAL": (32.747, -97.095), "DEN": (39.744, -105.020), "DET": (42.340, -83.046), "GB": (44.501, -88.062),
-    "HOU": (29.685, -95.411), "IND": (39.760, -86.164), "JAX": (30.324, -81.637), "KC": (39.049, -94.484),
-    "LA": (33.954, -118.339), "LAC": (33.954, -118.339), "LV": (36.091, -115.183), "MIA": (25.958, -80.239),
-    "MIN": (44.974, -93.258), "NE": (42.091, -71.264), "NO": (29.951, -90.081), "NYG": (40.814, -74.075),
-    "NYJ": (40.814, -74.075), "PHI": (39.901, -75.168), "PIT": (40.447, -80.016), "SEA": (47.595, -122.332),
-    "SF": (37.403, -121.970), "TB": (27.976, -82.503), "TEN": (36.167, -86.771), "WAS": (38.908, -76.865),
-}
 
 
 @st.cache_data(ttl=6 * 60 * 60)
@@ -65,16 +54,22 @@ def load_games():
 
 @st.cache_data(ttl=3 * 60 * 60)
 def get_forecast(team, day, kickoff):
-    """Temperature (F) and wind (mph) at kickoff from Open-Meteo. None if not available yet."""
-    lat, lon = STADIUMS[team]
+    """Temperature (F) and wind (mph) at kickoff, plus rain and snow (inches) over the first 4 hours,
+    from Open-Meteo. None if not available yet."""
+    lat, lon = model.STADIUMS[team]
     url = (f"https://api.open-meteo.com/v1/forecast?latitude={lat}&longitude={lon}"
-           f"&hourly=temperature_2m,wind_speed_10m&temperature_unit=fahrenheit&wind_speed_unit=mph"
+           f"&hourly=temperature_2m,wind_speed_10m,precipitation,snowfall&temperature_unit=fahrenheit"
+           f"&wind_speed_unit=mph&precipitation_unit=inch"
            f"&timezone=America%2FNew_York&start_date={day}&end_date={day}")
     try:
         with urllib.request.urlopen(url, timeout=8) as r:
             hourly = json.load(r)["hourly"]
         i = hourly["time"].index(f"{day}T{kickoff[:2]}:00")
-        return {"temp": hourly["temperature_2m"][i], "wind": hourly["wind_speed_10m"][i]}
+        precip = hourly.get("precipitation", [])[i:i + 4]
+        snow = hourly.get("snowfall", [])[i:i + 4]
+        return {"temp": hourly["temperature_2m"][i], "wind": hourly["wind_speed_10m"][i],
+                "precip": sum(x or 0 for x in precip) if precip else None,
+                "snow": sum(x or 0 for x in snow) if snow else None}
     except Exception:
         return None
 
@@ -90,7 +85,7 @@ def next_game(team):
     home = g["home_team"] == team
     game = {"opponent": g["away_team"] if home else g["home_team"], "week": int(g["week"]),
             "date": pd.to_datetime(g["gameday"]).strftime("%a %b %-d"), "where": "vs" if home else "at",
-            "home": "home" if home else "away", "temp": None, "wind": None}
+            "home": "home" if home else "away", "temp": None, "wind": None, "wet": None}
 
     # Weather: indoors, a forecast for outdoor games, or unknown (retractable roof, neutral site, too far out)
     if g["roof"] in ("dome", "closed"):
@@ -101,6 +96,13 @@ def next_game(team):
             game.update(fc)
             game["weather"] = str(model.weather_group(["outdoors"], [fc["temp"]], [fc["wind"]])[0])
             game["weather_text"] = f"Outdoors, {fc['temp']:.0f}°F, wind {fc['wind']:.0f} mph (forecast)"
+            # Rain or snow is shown separately, not in the main numbers (see the rain/snow box)
+            if fc.get("snow") is not None and fc["snow"] >= model.SNOW_IN:
+                game["wet"] = "snow"
+                game["weather_text"] += f", snow about {fc['snow']:.1f} in"
+            elif fc.get("precip") is not None and fc["precip"] >= model.RAIN_IN:
+                game["wet"] = "rain"
+                game["weather_text"] += f", rain about {fc['precip']:.2f} in"
         else:
             game["weather"], game["weather_text"] = "unknown", "Outdoors, forecast not available yet"
     else:
@@ -118,6 +120,13 @@ def load():
         s = SETTINGS[stat]
         rows, prior = model.add_expected(df, column, positions, s["half_life"], s["prior_games"])
         past = rows["season"] < CURRENT_SEASON
+
+        # Rain and snow: how much they changed this stat in past outdoor games (shown in its own box)
+        wet_conditions = model.game_conditions(rows, model.add_precip(games))
+        wet_factors = model.learn_factors(rows, wet_conditions, ["weather"], past)["weather"]
+        wet_games = rows[past].groupby(wet_conditions["weather"][past])["game_id"].nunique()
+        wet = {w: (wet_factors.get(w, 1.0), int(wet_games.get(w, 0))) for w in ("rain", "snow")}
+
         factors = {}
         if s["adjust"]:     # home/away and weather, only for stats where they helped in testing
             conditions = model.game_conditions(rows, games)
@@ -125,7 +134,7 @@ def load():
             rows = model.apply_factors(rows, conditions, factors)
         table = model.build_spread(rows[past])
         expected = model.current_expected(df, column, positions, prior, s["half_life"], s["prior_games"])
-        prepared[stat] = (table, expected, factors)
+        prepared[stat] = (table, expected, factors, wet)
     return df, prepared
 
 
@@ -160,8 +169,9 @@ with tab_player:
     options = [s for s, (_, pos) in model.STATS.items() if info["position"] in pos]
     stat = st.selectbox("Stat", options)
     column = model.STATS[stat][0]
-    table, expected_map, factors = prepared[stat]
+    table, expected_map, factors, wet = prepared[stat]
     expected = expected_map[pid]
+    base_expected = expected       # before any adjustments
 
     # Adjust for his next game: home or away, and the weather
     upcoming = next_game(info["team"])
@@ -199,6 +209,21 @@ with tab_player:
                 f"({upcoming['date']})  \n**{'Home' if upcoming['home'] == 'home' else 'Away'}** · "
                 f"{upcoming['weather_text']}  \n{note}")
 
+    # Rain or snow in the forecast: a separate projection, since it wasn't consistent enough in testing
+    # to go into the main numbers
+    wet_expected = None
+    if upcoming and upcoming["wet"]:
+        wet_factor, wet_n = wet[upcoming["wet"]]
+        wet_expected = base_expected * factors.get("home", {}).get(upcoming["home"], 1.0) * wet_factor
+        wet_proj = model.projection(wet_expected, info["position"], table)
+        kind = upcoming["wet"]
+        st.warning(f"**{'🌧️ Rain' if kind == 'rain' else '❄️ Snow'} in the forecast.** In past {kind}y games "
+                   f"({wet_n} games since 2021), {stat.lower()} were about {abs(100 * (wet_factor - 1)):.0f}% "
+                   f"{'lower' if wet_factor < 1 else 'higher'} than expected.  \n"
+                   f"**{kind.capitalize()}-adjusted projection: {wet_proj:.1f}** (vs {proj:.1f} above)  \n"
+                   f"This isn't in the main numbers because the effect changes a lot from season to season, "
+                   f"so it didn't pass my test. The {kind}-adjusted chances are in the table below.")
+
     # Lines around the expected value
     step = STEP[stat]
     center = max(step, round(proj / step) * step)
@@ -212,6 +237,9 @@ with tab_player:
         "Chance": [f"{p * 100:.0f}%" for p in probs],
         "Last 10 hit rate": [f"{h * 100:.0f}%" for h in hit10],
     })
+    if wet_expected is not None:
+        wet_probs = model.prob_at_least(wet_expected, info["position"], lines, table)
+        result.insert(2, f"With {upcoming['wet']}", [f"{p * 100:.0f}%" for p in wet_probs])
     st.subheader(f"Chance of reaching each line")
     chart_df = pd.DataFrame({"Line": result["Line"], "Chance": probs * 100})
     bars = alt.Chart(chart_df).mark_bar(cornerRadiusTopLeft=4, cornerRadiusTopRight=4).encode(
@@ -278,6 +306,10 @@ and 120 the next. The model learns how much games swing for players at a similar
 **3. Home/away and weather.** The typical level is adjusted for his next game. Players get a little more at home,
 and strong wind (15+ mph) cuts passing by about 14%. Each adjustment is only used for stats where it improved
 the 2024 test. The forecast for outdoor games comes from [Open-Meteo](https://open-meteo.com).
+
+**Rain and snow (shown separately).** When rain or snow is in the forecast, a separate box shows a rain- or
+snow-adjusted projection. Rain cut passing yards about 9% on average since 2021, but the effect changed a lot by
+season (about 20% in 2021 and 2023, about 0% in 2022 and 2024), so it didn't pass the test to go into the main numbers.
 
 **4. Probability.** Combining these gives the chance of reaching each line, like 60+ receiving yards.
 
