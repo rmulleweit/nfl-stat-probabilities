@@ -43,7 +43,7 @@ TEAM_NAMES = {
 
 
 
-@st.cache_data(ttl=6 * 60 * 60)
+@st.cache_resource(ttl=6 * 60 * 60)     # one shared copy for every visitor (read-only)
 def load_games():
     """Every NFL game since 2021: home team, roof, and weather. Also used to find each team's next game."""
     path = "data/games.csv" if LOCAL else SCHEDULE_URL
@@ -145,7 +145,7 @@ def next_game(team):
     return game
 
 
-@st.cache_data(ttl=6 * 60 * 60, show_spinner="Loading NFL data...")
+@st.cache_resource(ttl=6 * 60 * 60, show_spinner="Loading NFL data...")     # one shared copy for every visitor
 def load():
     """Load every game since 2021 and prepare the model for each stat. Refreshes every 6 hours."""
     df = model.load_data(SEASONS, LOCAL)

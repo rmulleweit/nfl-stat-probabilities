@@ -28,12 +28,17 @@ PRIOR_GAMES = 3    # every player starts with 3 "average" games blended in
 N_BINS = 6         # spread is learned separately for 6 levels of expected value
 
 
+# Only the columns the model and website use (the full file has about 150), to keep memory low
+KEEP_COLUMNS = ["player_id", "player_display_name", "position", "team", "opponent_team", "season", "week",
+                "season_type", "game_id"] + [column for column, _ in STATS.values()]
+
+
 def load_data(years, local_folder=None):
     """Weekly player stats from nflverse (or a local copy)."""
     frames = []
     for y in years:
         path = f"{local_folder}/stats_player_week_{y}.parquet" if local_folder else DATA_URL.format(year=y)
-        frames.append(pd.read_parquet(path))
+        frames.append(pd.read_parquet(path, columns=KEEP_COLUMNS))
     df = pd.concat(frames, ignore_index=True)
     df = df[df["player_id"].notna() & df["position"].notna()]
     df = df[df["season_type"].isin(["REG", "POST"])]
