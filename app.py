@@ -281,7 +281,8 @@ with tab_player:
         x=alt.X("Line:N", sort=None, title=None),
         y=alt.Y("Chance:Q", title="Chance (%)", scale=alt.Scale(domain=[0, 100])),
         color=alt.Color("Chance:Q", legend=None,
-                        scale=alt.Scale(domain=[0, 50, 100], range=["#D50A0A", "#F2B134", "#1E8449"])))
+                        scale=alt.Scale(domain=[0, 50, 100], range=["#D50A0A", "#F2B134", "#1E8449"])),
+        tooltip=[alt.Tooltip("Line:N"), alt.Tooltip("Chance:Q", title="Chance (%)", format=".0f")])
     labels_layer = alt.Chart(chart_df).mark_text(dy=-8, color="#0B2545").encode(
         x=alt.X("Line:N", sort=None), y="Chance:Q", text=alt.Text("Chance:Q", format=".0f"))
     st.altair_chart(bars + labels_layer, width="stretch")
